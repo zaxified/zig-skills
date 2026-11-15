@@ -976,7 +976,7 @@ Fixed in 0.17.1:
 | `bf93660` | `stack_protector` is not part of the cache key: stale objects after toggling it |
 | `a81a808` | `@shrExact` emitted LLVM `shr_exact` even with safety on, so the exactness check could be optimized away |
 | `388c02e`, `c629ee4` | `Io.net` control-message (cmsg) alignment; `Stream` read after control data |
-| `46173d2`, `a6dddfa` | `Io.net`: IPv6 with an IPv4 tail; `Ip4Address.fromAny` returns `?Ip4Address` |
+| `46173d2`, `a6dddfa` | `Io.net`: IPv6 with an IPv4 tail parses (0.17.0 accepted only `::ffff:a.b.c.d`, so NAT64 `64:ff9b::192.0.2.1` was `ParseFailed`); `Ip4Address.fromAny` returns `?Ip4Address`. **Output changes too:** the IPv6 formatter now prints the RFC 6052 prefix `64:ff9b::/96` with a dotted tail (`64:ff9b::192.0.2.1`; 0.17.0 and glibc `inet_ntop` print `64:ff9b::c000:201`), and it still prints IPv4-compatible `::a.b.c.d` in hex where glibc prints it dotted. Code that must match the C tools' address text cannot rely on std's formatter |
 | `4428d52`, `975d74f` | `Io.Threaded`: `renamePreserve` on kernels without `renameat2` flags; EACCES on file reads |
 | `a4b8ba9` | `std.Io` writer spins on flush when the underlying io keeps failing |
 | `15c1d31` | `std.http` request bodies: POST with an empty body, `discardBody`, bodies on GET/DELETE/OPTIONS |
