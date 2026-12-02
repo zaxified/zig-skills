@@ -422,6 +422,42 @@ const v = try fail();
 o.* = .{ .b = v };
 ```
 
+The same ordering bites a payload expression that reads the destination itself. Measured on
+0.17.1: Debug and ReleaseSafe panic with "access of union field 'int' while field 'float' is
+active", ReleaseFast silently computes from garbage.
+
+```zig
+// WRONG: the tag is already .float when c.int is read
+c.* = .{ .float = @floatFromInt(c.int) };
+
+// CORRECT: read into a local first
+const n = c.int;
+c.* = .{ .float = @floatFromInt(n) };
+```
+
+### Assigning `undefined` to an optional makes the null flag undefined too
+
+Measured on 0.17.1. `opt = undefined` does not mean "non-null, payload to be filled in"; the
+whole optional, flag included, is undefined, and the `.?` after it is illegal behaviour. Debug
+fills memory with `0xAA`, which happened to read as non-null, so Debug tests pass; ReleaseSafe
+reads null and panics with "attempt to use null value".
+
+```zig
+// WRONG: passes in Debug, panics in ReleaseSafe
+c.stream = undefined;
+c.stream.?.init(key);
+
+// CORRECT: a non-null optional whose payload is undefined
+c.stream = @as(Stream, undefined);
+c.stream.?.init(key);
+```
+
+The reverse trap hides missing initialization: `Allocator.alloc` fills new memory with `0xAA`
+in Debug and ReleaseSafe, and for an optional whose flag is the low bit `0xAA` reads as null.
+A slice of optionals that the code forgot to `@memset(values, null)` looks initialized in the
+safe modes and is garbage only in ReleaseFast. Run at least one test lane in ReleaseSafe or
+ReleaseFast; Debug alone does not catch either case.
+
 ### A pointer into a by-value parameter dangles
 
 Measured on 0.17.0 (LLVM; Debug, ReleaseSafe and ReleaseFast all return garbage, no safety
@@ -485,6 +521,41 @@ const byte = reader.interface.takeByte() catch |e| switch (e) {
 A protocol module that must tell cancel from I/O failure has to take the concrete reader,
 or its caller has to inspect `.err` after `ReadFailed`. Do not flatten errors into
 `ReadFailed` at module boundaries.
+
+### `writeVecAll` and `writeSplatAll` write into the slice array they are given
+
+Measured on 0.17.1. Both advance `data[i]` in place as they consume it. Passing a
+`@constCast` of a literal hands them read-only memory: Debug and ReleaseSafe pass, and
+ReleaseFast places the literal in `.rodata` and dies with SIGSEGV.
+
+```zig
+// WRONG: SIGSEGV in ReleaseFast
+try w.writeVecAll(@constCast(&[_][]const u8{ "hello", " ", "world" }));
+
+// CORRECT: a mutable local array
+var vec = [_][]const u8{ "hello", " ", "world" };
+try w.writeVecAll(&vec);
+```
+
+### `io.async` runs inline once `async_limit` is used up, and `io.concurrent` threads count
+
+Read from the 0.17.1 source (`Io/Threaded.zig`). `async_limit` defaults to the logical CPU count
+minus one, and the threads started by `io.concurrent` raise the same busy count it is checked
+against. When the limit is reached, `io.async` and `Group.async` run the task on the caller,
+to completion, before returning. On a 4-vCPU CI runner, two `concurrent` stub servers plus one
+task already use it up; on 1–2 CPUs every "parallel" group runs serially. A test that asserts
+overlap (every server was asked, A and B ran at the same time) then fails only on small
+machines, and a longer wait does not help, because the work never started.
+
+```zig
+// Tests of concurrent behaviour: do not depend on the runner's CPU count
+var threaded: std.Io.Threaded = .init(gpa, .{ .async_limit = .unlimited });
+defer threaded.deinit();
+const io = threaded.io();
+```
+
+Code that needs the tasks to really run in parallel uses `io.concurrent` (fails with
+`error.ConcurrencyUnavailable`) rather than `io.async`.
 
 ### `std.Io.fiber.contextSwitch` miscompiles when inlined
 
