@@ -522,6 +522,28 @@ A protocol module that must tell cancel from I/O failure has to take the concret
 or its caller has to inspect `.err` after `ReadFailed`. Do not flatten errors into
 `ReadFailed` at module boundaries.
 
+### `readFileAlloc` returns an empty buffer for `/proc` and `/sys` files
+
+Measured on 0.17.1. `Dir.readFileAlloc` reads through `Io.Writer.Allocating.sendFile`, which
+sizes the read from `stat`; a procfs or sysfs file reports size 0, so it ends at once with an
+empty slice and no error. Code that parses `/proc/cpuinfo` or `/proc/<pid>/stat` then sees no
+lines and takes its "not found" branch, which in a test usually means it skips or counts zero
+forever.
+
+```zig
+// WRONG: always "" for /proc/cpuinfo, no error
+const text = try std.Io.Dir.cwd().readFileAlloc(io, "/proc/cpuinfo", gpa, .limited(1 << 20));
+
+// CORRECT: read until a read returns 0, never trusting the stat size
+var file = try std.Io.Dir.cwd().openFile(io, "/proc/cpuinfo", .{});
+defer file.close(io);
+var buf: [4096]u8 = undefined;
+var r = file.readerStreaming(io, &buf);
+var out: std.Io.Writer.Allocating = .init(gpa);
+defer out.deinit();
+_ = try r.interface.streamRemaining(&out.writer);
+```
+
 ### `writeVecAll` and `writeSplatAll` write into the slice array they are given
 
 Measured on 0.17.1. Both advance `data[i]` in place as they consume it. Passing a
