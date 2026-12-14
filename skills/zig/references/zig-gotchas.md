@@ -540,9 +540,8 @@ var file = try std.Io.Dir.cwd().openFile(io, "/proc/cpuinfo", .{});
 defer file.close(io);
 var buf: [4096]u8 = undefined;
 var r = file.readerStreaming(io, &buf);
-var out: std.Io.Writer.Allocating = .init(gpa);
-defer out.deinit();
-_ = try r.interface.streamRemaining(&out.writer); // no size cap: for kernel files only
+const text = try r.interface.allocRemaining(gpa, .limited(1 << 20)); // StreamTooLong above the limit
+defer gpa.free(text);
 ```
 
 ### `error.Canceled` is delivered once; swallowing it can block `cancel` forever
