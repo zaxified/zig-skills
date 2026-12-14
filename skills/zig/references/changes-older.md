@@ -242,9 +242,10 @@ fn getrandomChecked(buf: []u8) !void {
 
 `std.posix.getrandom` does not exist. See [std.crypto reference](std-crypto.md).
 
-## Critical: Scoping Rule Tightened (0.16)
+## Critical: No Shadowing of File-Level Declarations
 
-Local constants **cannot shadow** module-level `extern` declarations:
+A local constant **cannot share a name** with any declaration of the enclosing file or container. It bites most
+often with `extern` functions, whose names cannot be changed:
 ```zig
 extern "c" fn socket(...) c_int;
 

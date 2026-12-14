@@ -5,11 +5,9 @@ it, the renamed names, the build system, and the order in which to migrate a 0.1
 (0.14 to 0.16): [changes-older.md](changes-older.md).
 
 ## Notes
-Statements
-"measured/run on 0.17.0" were taken before 0.17.1 and kept after reviewing the 0.17.0 → 0.17.1
-std diff. Check
-the project's toolchain first (`zig version`, `minimum_zig_version` in `build.zig.zon`): a
-0.16 project needs the 0.16 skill, not these spellings.
+Statements "measured/run on 0.17.0" were taken before 0.17.1 and kept after reviewing the
+0.17.0 → 0.17.1 std diff. Check the project's toolchain first (`zig version`,
+`minimum_zig_version` in `build.zig.zon`): a 0.16 project needs the 0.16 skill, not these spellings.
 
 ## Removed syntax and builtins
 ```zig
@@ -276,8 +274,8 @@ strings, so the `.name` of a declaration entry goes) instead of `decls`, `error_
 | 0.16 | 0.17.0 |
 |---|---|
 | `std.builtin` | `std.lang` (`std.builtin` is a deprecated alias) |
-| `std.builtin.OptimizeMode` `.Debug/.ReleaseSafe/.ReleaseFast/.ReleaseSmall` | `std.lang.Optimize` `.debug/.safe/.fast/.small` — `==` against the old names no longer compiles |
-| `std.debug.runtime_safety` | `@import("builtin").mode.runtimeSafety()` |
+| `std.builtin.OptimizeMode` `.Debug/.ReleaseSafe/.ReleaseFast/.ReleaseSmall` | `std.lang.Optimize` `.debug/.safe/.fast/.small` — `mode == .Debug` no longer compiles, but a `switch` prong `.Debug` and a typed `const m: OptimizeMode = .ReleaseFast` still do (deprecated declarations, gone after 0.18.0; run on 0.17.1): search for the old names, the compiler will not list them all |
+| `std.debug.runtime_safety` (still there: the mode `std` is compiled in) | `@import("builtin").mode.runtimeSafety()` for your own module |
 | `std.heap.DebugAllocator`, `GeneralPurposeAllocator` | `std.heap.SafeAllocator` (`.init(backing, .{})`, `deinit()` returns the leak count) |
 | `std.heap.stackFallback(n, gpa)` | `std.heap.BufferFirstAllocator.init(&buf, gpa)` |
 | `std.fmt.allocPrint(a, f, args)` | `a.print(f, args)` |
@@ -417,7 +415,7 @@ run_cmd.addPassthruArgs();   // forwards `zig build run -- a b c`
 - `b.findProgram` poisons the configure cache (configuration is re-run every time); prefer
   `b.findProgramLazy` (a `LazyPath`, searched only when a step needs it). Declare what
   configuration reads with `b.dependOnFileContents` / `dependOnDirectoryContents`.
-- Fetched packages land in `zig-pkg/` in the project (add it to `.gitignore`); `--pkg-path` /
+- Fetched packages land in `zig-pkg/` in the project (add it to `.gitignore`); `--pkg-dir` /
   `ZIG_LOCAL_PKG_DIR` move it; `zig build --fork=<path>` overrides a dependency for one build.
 - Overriding the build runner is gone (`--build-runner`); IDEs use `zig build --listen=-`
   (Build Server Protocol). Use ZLS 0.17.0 (released 2026-10-19); some of its build.zig
@@ -450,7 +448,7 @@ run_cmd.addPassthruArgs();   // forwards `zig build run -- a b c`
    on `master` (read the diff before moving the pin). A wrapper around a C library can usually
    be replaced by the C source itself: pin the upstream archive (here the SQLite amalgamation),
    compile it in your own `build.zig` and translate its header with `b.addTranslateC` (see
-   "@cImport is removed" above). From that migration (builds and passes its tests on 0.17.0):
+   "Removed syntax and builtins" above). From that migration (builds and passes its tests on 0.17.0):
    ```zig
    // build.zig.zon: .sqlite = .{ .url = "https://www.sqlite.org/2025/sqlite-amalgamation-3490200.zip", .hash = … } (the hash `zig fetch --save` prints)
    const amalgamation = b.dependency("sqlite", .{}).path(""); // a plain archive, no build.zig
@@ -466,8 +464,8 @@ run_cmd.addPassthruArgs();   // forwards `zig build run -- a b c`
    mod.addImport("sqlite3", header.createModule()); // mod: the Zig module calling the C API (link_libc = true)
    mod.linkLibrary(lib);
    ```
-2. Parse first: `zig ast-check` every file — array `**`, `errdefer |e|`, `void{}`, `@cImport`
-   stop at the parser.
+2. Parse first: `zig ast-check` every file — array `**`, `errdefer |e|`, `@cImport`, `i0`
+   stop there. `void{}` passes it and fails only when the code is analysed (run on 0.17.1).
 3. `zig fmt` rewrites `@intFromEnum`/`@enumFromInt`; the rest is by hand: struct-of-arrays
    `@typeInfo`, `@bitCast` into extern structs, optimize-mode comparisons (`builtin.mode ==
    .Debug` → `.debug`; `builtin.cpu`/`.os` need no change), `b.args`, `b.build_root`, custom

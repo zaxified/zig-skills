@@ -138,7 +138,8 @@ try Aes256Gcm.decrypt(&decrypted, &ciphertext, tag, associated_data, nonce, key)
 
 On targets without AES hardware (any `-Dcpu=x86_64` build) the rounds of the software AES are bitsliced unless
 `std.options.side_channels_mitigations == .none` (`crypto/aes/soft.zig:6-8,294`), but the key schedule still
-indexes an S-box table with key bytes (`:491-534`): creating a context is not constant-time there. Also,
+indexes an S-box table with key bytes (`:491-534`): creating a context is not constant-time there, and the default
+`.medium` countermeasure does not change that on x86_64 (zig-gotchas.md). Also,
 `optimal_parallel_blocks` is larger than 1 and the context is several KB (3024 bytes on s390x
 in a migration probe). See zig-gotchas.md "Known 0.17 library behaviour".
 

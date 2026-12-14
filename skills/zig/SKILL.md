@@ -53,14 +53,14 @@ run_cmd.addPassthruArgs();
 
 - Repeating a **string** (`"ab" ** 3`) has no builtin. One byte: `comptime &@as([100:0]u8, @splat('x'))`. More: the
   `inline fn strRepeat` in changes-0.17.md; a plain `fn` there returns a dangling slice without an error.
-- `@typeInfo`: enum `field_names`/`field_values`/`mode`, fn `param_types`, `decl_names`, `error_set.error_names`, pointer
+- `@typeInfo`: enum `field_names`/`field_values`/`mode`, fn `param_types`, `decl_names`, `error_set.error_names` (null for `anyerror`), pointer
   `attrs.@"const"`. Types are built with `@Int`, `@Struct`, `@Union`, `@Enum`, `@Pointer`, `@Fn`, `@Tuple`;
   `std.meta.Int` and `std.meta.fields` are gone.
 - `@cImport` is gone: `b.addTranslateC(…)`, then `.createModule()`, works without a dependency.
 - Renamed: `std.fmt.allocPrint(a, …)` → `a.print(…)`; `std.fmt.bufPrint` → `std.mem.print`; `bufPrintZ` →
   `std.mem.printSentinel(buf, f, args, 0)`; `std.mem.indexOf*` → `std.mem.find*`; `DebugAllocator` and
   `GeneralPurposeAllocator` → `std.heap.SafeAllocator`; `stackFallback` → `std.heap.BufferFirstAllocator`; `std.builtin` → `std.lang`;
-  `list.getLast()` → `list.last().?`; `std.debug.runtime_safety` → `builtin.mode.runtimeSafety()`.
+  `list.getLast()` → `list.last().?`; for your module's mode `builtin.mode.runtimeSafety()`.
   Deprecated names still compile and nothing reports them.
 - `build.zig`: no `b.args`, `b.build_root` (now `b.root`), `b.cache_root` or `makeFn` (a custom step is a host executable plus a Run step).
 
@@ -68,7 +68,7 @@ run_cmd.addPassthruArgs();
 
 - **`@bitCast` of arrays and vectors is little-endian on every target.** "The bytes as they lie in memory" is
   `std.mem.bytesToValue` / `std.mem.toBytes`; a wire order is `std.mem.readInt` / `writeInt`.
-- **`@bitCast` between `[16]u8` (or longer) and wider lanes or `u128`, and `readInt(u128)`, compile to a byte loop**: in a hot loop go
+- **`@bitCast` between a byte array longer than 8 and wider lanes, and `readInt`/`writeInt` of `u48`, `u96`, `u128`, compile to a byte loop**: in a hot loop go
   through a pointer or `@Vector(N, u8)`. std AES-GCM is 2.6x slower than on 0.16 for this reason.
 - **`@hasDecl` sees only `pub` declarations**, in the same file too.
 - `std.mem.containsAtLeastScalar(T, list, element, minimum)` swapped its last two parameters.
@@ -146,12 +146,13 @@ Each one was reproduced on 0.17.1 or read from its source; details and code in [
 - `addr.connect(io, .{ .timeout = … })` panics on POSIX with "TODO"; race a concurrent connect against a sleep.
 - With libc linked, `std.posix.errno(rc)` on a `std.os.linux.*` result reports success: use `std.os.linux.errno(rc)`.
 - `error.Canceled` is delivered once. A `catch return` or `catch {}` that swallows it can block `cancel` forever.
-- std ECDSA on P-256 and P-384 branches on bits of the secret key.
+- std ECDSA on P-256 and P-384 is not constant-time in optimized x86_64 builds: the compiler turned its masks into branches on secret bits
+  (valgrind; P-384 only with `x86_64_v3`). Check the binary you ship, or use Ed25519 where the protocol allows it.
 - `KeyPair.generate(io)` and `io.random` silently use a guessable seed when the system has no entropy: for lasting keys
   `io.randomSecure(&seed)`, then `KeyPair.generateDeterministic(seed)`.
 - `opt = undefined; opt.?` is illegal behaviour; `c.* = .{ .b = f(c.a) }` writes the new tag before it reads `c.a`;
   `a, b = .{ b, a }` does not swap.
-- `readFileAlloc` returns an empty buffer for `/proc` and `/sys` files.
+- `readFileAlloc` returns an empty buffer for `/proc` files and any other file that reports size 0.
 
 ## Compiler errors and their fixes
 
@@ -163,10 +164,10 @@ Each one was reproduced on 0.17.1 or read from its source; details and code in [
 | `'std.net' has no member 'Address'` | Use `std.Io.net.IpAddress.parse(host, port)` (0.16) |
 | `no field 'addIncludePath' in 'Compile'` | Methods moved: `lib.root_module.addIncludePath(...)` (0.16) |
 | `'timestamp' not found in 'std.time'` | Removed (0.16): `std.Io.Clock.real.now(io)` (wall) / `.awake` (monotonic) |
-| `'Mutex' not found in 'std.Thread'` | Removed: use `std.Io.Mutex` (needs `Io`); no `Io`: raw futex on Linux, POSIX `PthreadMutex` shim as last resort (0.16) |
+| `'Mutex' not found in 'std.Thread'` | Removed: use `std.Io.Mutex` (needs `Io`); no `Io`: raw futex on Linux, with libc already linked, the `PthreadMutex` shim in changes-older.md (0.16) |
 | `'random' not found in 'std.crypto'` | Removed (0.16): `io.randomSecure(&buf)`; without an `Io`, `std.os.linux.getrandom` |
 | `'lockStderrWriter' not found` | Renamed: use `std.debug.lockStderr(&buf)` (0.16) |
-| `local constant shadows declaration` | 0.16 forbids local names matching module-level `extern fn` — rename local |
+| `local constant shadows declaration` | A local cannot share a name with a file-level declaration, `extern fn` included: rename the local |
 | `signed integer division` | Use `@divTrunc(a, b)` (or `@divFloor`) not `a / b` for signed integers |
 | `no field 'close' in 'posix'` | `std.posix.close` removed (0.16): close through the owning `Io` type (`file.close(io)`, `stream.close(io)`); a raw fd with libc linked: `_ = std.c.close(fd)` |
 | `use of undefined value` | Arithmetic on `undefined` is now illegal — initialize explicitly |
@@ -213,8 +214,8 @@ Each one was reproduced on 0.17.1 or read from its source; details and code in [
 ## Check the result
 
 1. `zig build`, then `zig build test --summary all`: the summary must show a test count.
-2. Tests in Debug with LLVM while iterating. Self-hosted Debug compiles 2 to 6 times faster but is for the edit loop only;
-   a green or red result from it proves nothing.
+2. Tests in Debug with LLVM while iterating. Self-hosted Debug compiles faster (2 to 6 times on 0.16.0, one library) but is for
+   the edit loop only: a pass there proves nothing, and a failure counts once `-fllvm` repeats it.
 3. Before a release also `-Doptimize=ReleaseSafe` and `-Doptimize=ReleaseFast`: reads of `undefined`, wrong inline-asm
    constraints and inlining-dependent bugs show only there.
 

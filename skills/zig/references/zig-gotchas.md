@@ -439,8 +439,8 @@ c.* = .{ .float = @floatFromInt(n) };
 
 Measured on 0.17.1. `opt = undefined` does not mean "non-null, payload to be filled in"; the
 whole optional, flag included, is undefined, and the `.?` after it is illegal behaviour. Debug
-fills memory with `0xAA`, which happened to read as non-null, so Debug tests pass; ReleaseSafe
-reads null and panics with "attempt to use null value".
+(both backends) read the flag as non-null in every type tried, so Debug tests pass; ReleaseSafe
+read null for a struct or `u8` payload and panics with "attempt to use null value".
 
 ```zig
 // WRONG: passes in Debug, panics in ReleaseSafe
@@ -452,11 +452,11 @@ c.stream = @as(Stream, undefined);
 c.stream.?.init(key);
 ```
 
-The reverse trap hides missing initialization: `Allocator.alloc` fills new memory with `0xAA`
-in Debug and ReleaseSafe, and for an optional whose flag is the low bit `0xAA` reads as null.
-A slice of optionals that the code forgot to `@memset(values, null)` looks initialized in the
-safe modes and is garbage only in ReleaseFast. Run at least one test lane in ReleaseSafe or
-ReleaseFast; Debug alone does not catch either case.
+The reverse trap hides missing initialization. `Allocator.alloc` returns undefined memory, and a
+slice of `?u8` or `?Struct` that the code forgot to `@memset(values, null)` read as null in
+ReleaseSafe, as if it had been initialized, and as non-null in Debug (0.17.1, x86_64; ReleaseFast
+gives whatever the memory held). Run tests in Debug and in an optimized mode: each one hides what
+the other shows.
 
 ### A pointer into a by-value parameter dangles
 
@@ -522,11 +522,12 @@ A protocol module that must tell cancel from I/O failure has to take the concret
 or its caller has to inspect `.err` after `ReadFailed`. Do not flatten errors into
 `ReadFailed` at module boundaries.
 
-### `readFileAlloc` returns an empty buffer for `/proc` and `/sys` files
+### `readFileAlloc` returns an empty buffer for `/proc` files
 
 Measured on 0.17.1. `Dir.readFileAlloc` reads through `Io.Writer.Allocating.sendFile`, which
-sizes the read from `stat`; a procfs or sysfs file reports size 0, so it ends at once with an
-empty slice and no error. Code that parses `/proc/cpuinfo` or `/proc/<pid>/stat` then sees no
+sizes the read from `stat`; a procfs file reports size 0, so it ends at once with an
+empty slice and no error. The same holds for any other file that reports 0 (`/sys/kernel/security/lsm`);
+ordinary sysfs attributes report 4096 and are read correctly. Code that parses `/proc/cpuinfo` or `/proc/<pid>/stat` then sees no
 lines and takes its "not found" branch, which in a test usually means it skips or counts zero
 forever.
 
@@ -541,7 +542,7 @@ var buf: [4096]u8 = undefined;
 var r = file.readerStreaming(io, &buf);
 var out: std.Io.Writer.Allocating = .init(gpa);
 defer out.deinit();
-_ = try r.interface.streamRemaining(&out.writer);
+_ = try r.interface.streamRemaining(&out.writer); // no size cap: for kernel files only
 ```
 
 ### `error.Canceled` is delivered once; swallowing it can block `cancel` forever
@@ -569,7 +570,8 @@ fn serveOne(io: std.Io, stream: std.Io.net.Stream) std.Io.Cancelable!void {
 }
 ```
 
-Code that must go on after a cancelation (a cleanup) calls `io.recancel()` afterwards, which arms it again.
+Code that must go on after a cancelation (a cleanup) calls `io.recancel()` afterwards, which arms it again
+(only after `error.Canceled` was received; it asserts that).
 
 ### `IpAddress.connect` with a timeout panics
 
@@ -654,11 +656,12 @@ test generateKey {
 ### `writeVecAll` and `writeSplatAll` write into the slice array they are given
 
 Measured on 0.17.1. Both advance `data[i]` in place as they consume it. Passing a
-`@constCast` of a literal hands them read-only memory: Debug and ReleaseSafe pass, and
-ReleaseFast places the literal in `.rodata` and dies with SIGSEGV.
+`@constCast` of a literal hands them memory that may be read-only. Whether it crashes depends on
+where the compiler puts the literal: one program died with SIGSEGV only in ReleaseFast, another only
+in Debug built with LLVM, while its other modes printed the right text. A pass proves nothing.
 
 ```zig
-// WRONG: SIGSEGV in ReleaseFast
+// WRONG: SIGSEGV in some build modes
 try w.writeVecAll(@constCast(&[_][]const u8{ "hello", " ", "world" }));
 
 // CORRECT: a mutable local array
@@ -672,7 +675,7 @@ Read from the 0.17.1 source (`Io/Threaded.zig`). `async_limit` defaults to the l
 minus one, and the threads started by `io.concurrent` raise the same busy count it is checked
 against. When the limit is reached, `io.async` and `Group.async` run the task on the caller,
 to completion, before returning. On a 4-vCPU CI runner, two `concurrent` stub servers plus one
-task already use it up; on 1–2 CPUs every "parallel" group runs serially. A test that asserts
+task already use it up; on one CPU every `io.async` task runs inline, on two only one at a time overlaps the caller. A test that asserts
 overlap (every server was asked, A and B ran at the same time) then fails only on small
 machines, and a longer wait does not help, because the work never started.
 
@@ -875,8 +878,8 @@ repeat a strange failure with `-fllvm` before searching for the bug in the code.
 Still true in 0.17.1. The timings below are from 0.16.0. New in 0.17: `-fincremental --watch`
 makes the self-hosted edit loop near-instant (measured 14 ms and 6 ms per edit of a 10-line
 program, Zig 0.17.0, x86_64 Linux, 8-core machine), while an LLVM build gains nothing from it (a full 2–3 s
-rebuild per edit). Do not expect that from a large module: on 0.17.1 an HTTP library took 92 to 245 s per edit with
-`--watch -fincremental` against 81 s for a one-shot check without a binary. Measure before adopting it.
+rebuild per edit). Do not expect that from a large module: on 0.17.1 one HTTP library (x86_64, 8 threads, a few edits) took 92 to 245 s
+per edit with `--watch -fincremental` against 81 s for a one-shot check without a binary. Measure before adopting it.
 
 A Debug build for x86_64 Linux uses the self-hosted backend; every Release mode, and Debug on
 most other targets, uses LLVM. `builtin.zig_backend` says which one built the code
@@ -999,7 +1002,8 @@ Only for short sections that never suspend while holding the lock, and only afte
 
 Measured on 0.17.1 (ReleaseFast, x86_64, a database row decoder). `return if (ok) v else error.E;` and
 `return std.math.cast(T, x) orelse error.E;` build both results in memory field by field, then load the chosen one with a wider
-read, which has to wait for the narrow stores. In a function called once per field that load took 17 to 50 % of the time.
+read, which has to wait for the narrow stores. In that decoder, on one CPU model, the load took 17 to 50 % of the time of a function
+called once per field; profile before applying this elsewhere.
 One `return` per branch removes it:
 
 ```zig
@@ -1014,7 +1018,7 @@ For a struct result write through an `out: *T` parameter. Sign in a profile: a h
 
 ### A second caller can slow down the first
 
-LLVM inlines a helper that has one call site and may stop when a second one appears: a decoder lost about 30 % when
+LLVM inlines a helper that has one call site and may stop when a second one appears: one decoder lost about 30 % when
 unrelated code began to call the same generic helper, without a change of its own (0.17.1, ReleaseFast). When a benchmark regresses after a
 change elsewhere, look for helpers that now appear as separate symbols in the profile, and mark the small fast path
 `inline fn`. Keep run-time dispatch out of what is inlined into a loop.
@@ -1266,6 +1270,8 @@ fetches), or ask the user before changing their environment.
   `-Dcpu=x86_64` build) encryption is constant-time unless `std.options.side_channels_mitigations == .none`, but
   `expandKey` still looks key bytes up in an S-box table, and `invert` in a second one (`crypto/aes/soft.zig:491-534`):
   40 loads with a key-dependent address for one `Aes128.initEnc` reported by valgrind on 0.17.1, ReleaseFast.
+  `sbox_lookup` (`:830`) has a cache-line countermeasure, but with the default `.medium` its stride is two
+  `std.atomic.cache_line` (2 × 128 on x86_64), which covers the whole 256-byte table: the lookup stays a plain one there.
   Also new (`:6-8`, `:294`): `optimal_parallel_blocks` is `bitsliced.width` (1 on
   0.16), and the software context is large (3024 bytes on s390x, 4112 on mips in a migration
   probe). Code that sizes a buffer from `optimal_parallel_blocks` or asserts

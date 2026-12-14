@@ -124,7 +124,7 @@ Remove `volatile` qualifier from pointer.
 ```
 Reinterpret bits as different type. Sizes must match. Return type inferred.
 
-0.17: arrays and vectors behave as little-endian on every target (a `[N]u8` cast is not "the bytes as they lie in memory" on big-endian), `@bitCast` of an extern struct is a compile error in both directions (use `@ptrCast` / `std.mem.bytesToValue`), and a `[N]u8` <-> wider-lane vector or >= 16-byte integer cast (N >= 16) compiles to a byte loop (`[4]u8` <-> `u32` and `[8]u8` <-> `u64` stay a single load). See changes-0.17.md "Silent changes" and zig-gotchas.md "`@bitCast` between a byte array and wider lanes".
+0.17: arrays and vectors behave as little-endian on every target (a `[N]u8` cast is not "the bytes as they lie in memory" on big-endian), `@bitCast` of an extern struct is a compile error in both directions (use `@ptrCast` / `std.mem.bytesToValue`), and a cast between `[N]u8` (N > 8) and wider lanes, or between bytes and an integer other than `u8`/`u16`/`u32`/`u64` (`u48`, `u96`, `u128`, …), compiles to a byte loop (`[4]u8` <-> `u32` and `[8]u8` <-> `u64` stay a single load). See changes-0.17.md "Silent changes" and zig-gotchas.md "`@bitCast` between a byte array and wider lanes".
 ```zig
 const bits: u32 = @bitCast(@as(f32, 1.0));
 const f: f32 = @bitCast(@as(u32, 0x3f800000));
