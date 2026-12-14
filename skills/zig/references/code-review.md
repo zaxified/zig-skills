@@ -553,8 +553,8 @@ Missing standard options prevents proper cross-compilation and optimization.
 |---------|---------|-----------|
 | Hardcoded target | No cross-compilation | Missing `b.standardTargetOptions()` |
 | Hardcoded optimize | No release builds | Missing `b.standardOptimizeOption()` |
-| `Step.makeFn` / user-defined `Step.init` | Custom steps are gone in 0.17 (closed `Step.Tag` set) | Replace with a host executable + Run step (SKILL.md "Custom build steps are gone") |
-| Undeclared configure-time reads (files, `findProgram`, env) | The cached configuration goes stale | `dependOnDirectoryContents`, `findProgramLazy`, `--cache-poison=disallowed` (SKILL.md "Build system") |
+| `Step.makeFn` / user-defined `Step.init` | Custom steps are gone in 0.17 (closed `Step.Tag` set) | Replace with a host executable + Run step (changes-0.17.md "Custom build steps are gone") |
+| Undeclared configure-time reads (files, `findProgram`, env) | The cached configuration goes stale | `dependOnDirectoryContents`, `findProgramLazy`, `--cache-poison=disallowed` (changes-0.17.md "Build system") |
 
 **Examples:**
 
@@ -656,7 +656,7 @@ try writer.interface.flush();  // Required!
 
 **Verification:** Check for `writer(&buf)` without corresponding `.flush()` before scope exit.
 
-**Reference:** See [SKILL.md](../SKILL.md), section "Critical: I/O API Rewrite (Writergate)".
+**Reference:** See [changes-older.md](changes-older.md), section "Critical: I/O API Rewrite (Writergate)".
 
 ### 2.3 Allocator Pointer Comparison
 

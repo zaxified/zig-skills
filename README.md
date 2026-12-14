@@ -27,9 +27,11 @@ project's `zig version`.
 
 ## What is in it
 
-- `skills/zig/SKILL.md`: breaking changes with WRONG/CORRECT examples (0.17 first), the
-  `std.Io` model, build system migration, container initialization, a quick-fix table for common
-  compile errors, and an index of the references.
+- `skills/zig/SKILL.md`: the short page an agent loads first: what 0.17 removed, renamed and changed
+  silently, the `std.Io` model, traps that compile, a table of common compile errors with their
+  fixes, and an index of the references.
+- `skills/zig/references/changes-0.17.md`, `changes-older.md`: every breaking change in full, with
+  WRONG/CORRECT examples, the build system, and how to migrate a 0.16 project.
 - `skills/zig/references/`: one file per std module or topic (ArrayList, HashMap, Io, net,
   http, json, crypto, process, build, testing and fuzzing, comptime, C interop, SIMD,
   data-oriented design, quality tooling), a code-review checklist, and
